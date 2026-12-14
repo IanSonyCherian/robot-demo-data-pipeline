@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    env:
+      MUJOCO_GL: osmesa  # software rendering; CI runners have no GPU
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y libosmesa6
+      - name: Install package
+        run: pip install -e ".[dev]"
+      - name: Cache MuJoCo Menagerie
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/robot_demo_pipeline
+          key: menagerie-${{ hashFiles('src/robot_demo_pipeline/menagerie.py') }}
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+      - name: Test
+        run: pytest -q

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "robot-demo-data-pipeline"
+version = "0.1.0"
+description = "A simulated robot cell that records time-synced teleoperation demos, rejects bad ones automatically, and scores dataset diversity."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "mujoco>=4.1,<5",
+    "numpy>=2.0",
+    "pillow>=10",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+rdp-fetch-assets = "robot_demo_pipeline.menagerie:main"
+rdp-preview = "robot_demo_pipeline.preview:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+robot_demo_pipeline = ["models/*.xml"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
