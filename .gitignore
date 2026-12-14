@@ -14,6 +14,7 @@ venv/
 
 # Recorded data and run outputs (published to the Hugging Face Hub, not git)
 data/
+exports/
 outputs/
 *.mcap
 *.rrd

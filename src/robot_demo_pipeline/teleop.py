@@ -79,9 +79,10 @@ class TeleopSession:
         # Our frames are plain images, so let SDL draw them in software instead.
         os.environ.setdefault("SDL_FRAMEBUFFER_ACCELERATION", "0")
         # SDL's Wayland backend has no software framebuffer, so on a Wayland desktop
-        # (Ubuntu's default) open the window through XWayland instead.
-        if os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
-            os.environ.setdefault("SDL_VIDEODRIVER", "x11")
+        # (Ubuntu's default) open the window through XWayland instead, also when the
+        # system sets SDL_VIDEODRIVER=wayland. Other choices (e.g. "dummy") are kept.
+        if os.environ.get("DISPLAY") and os.environ.get("SDL_VIDEODRIVER", "") in ("", "wayland"):
+            os.environ["SDL_VIDEODRIVER"] = "x11"
         import pygame
 
         self.pg = pygame

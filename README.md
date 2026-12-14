@@ -4,6 +4,7 @@
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
 ![MuJoCo](https://img.shields.io/badge/MuJoCo-4.1-orange)
 ![LeRobot](https://img.shields.io/badge/LeRobot-0.7-yellow)
+![Rerun](https://img.shields.io/badge/Rerun-0.46-purple)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A simulated robot training cell that records time-synced teleoperation demos, rejects bad ones automatically, and measures how varied the dataset is.
@@ -24,8 +25,8 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | --- | --- | --- |
 | 1 | Randomized MuJoCo cell: Franka Panda, 3 objects, bin, 2 cameras, fingertip force | ✅ Done |
 | 2 | Keyboard teleoperation and a scripted expert, recorded in LeRobot format, verified by replay | ✅ Done |
-| 3 | MCAP logs and a Rerun viewer on one timeline | ⏳ Next |
-| 4 | Automated quality gate, tested against injected faults | ⏳ |
+| 3 | Rerun viewer with every stream on one timeline, MCAP export | ✅ Done |
+| 4 | Automated quality gate, tested against injected faults | ⏳ Next |
 | 5 | Dataset diversity score with PyTorch image embeddings | ⏳ |
 | 6 | Dataset published to the Hugging Face Hub | ⏳ |
 
@@ -42,7 +43,9 @@ rdp-fetch-assets              # downloads the Franka Panda model once (~35 MB, p
 rdp-collect --episodes 50     # 50 scripted demos -> data/pick_cube
 rdp-teleop                    # record your own demos with the keyboard
 rdp-replay                    # verify every episode by replaying it
-pytest                        # 18 tests
+rdp-view --episode 0          # inspect an episode in the Rerun viewer
+rdp-export-mcap --all         # export episodes as MCAP log files -> exports/
+pytest                        # 21 tests
 ```
 
 ## Recording demos
@@ -95,6 +98,39 @@ Episodes are stored as a [LeRobot](https://github.com/huggingface/lerobot) v3 da
 
 `rdp-replay` rebuilds each episode's scene from its seed, applies the recorded actions, and compares the result with the recording. Actions are rounded to float32 *before* they are applied, exactly as stored, so a correct dataset reproduces bit for bit (state error ~1e-7). Any mismatch means the recording and the simulation have drifted apart.
 
+## Inspecting episodes
+
+### Rerun viewer
+
+![An episode in the Rerun viewer: cameras, fingertip path, joint signals, gripper force.](docs/media/rerun_viewer.png)
+
+```bash
+rdp-view --episode 57                  # opens the viewer
+rdp-view --episode 57 --save ep57.rrd  # or writes a shareable recording file
+```
+
+Everything recorded in an episode on one timeline: both cameras, the fingertip path in 3D (with the cube's start and the bin), joint positions next to the commanded targets, fingertip forces, and gripper opening against the gripper command. Each stream is placed at its own capture time from `observation.sensor_time`, not at its frame number, so if a camera ever lags the joint data, it shows.
+
+Reading an episode back is fast: vectors come from the parquet files and camera frames are decoded sequentially from each camera's MP4 with PyAV.
+
+### MCAP export
+
+```bash
+rdp-export-mcap --episodes 0 57   # or --all
+```
+
+[MCAP](https://mcap.dev) is the standard container for robot logs (ROS 2 records to it). Each episode becomes one file with six time-stamped topics. Camera frames and the fingertip pose use Foxglove's well-known schemas, so they are meant to open as images and 3D poses in [Foxglove](https://foxglove.dev); the rest is plain JSON any tool can plot.
+
+| Topic | Schema | Content |
+| --- | --- | --- |
+| `/camera/front`, `/camera/wrist` | `foxglove.CompressedImage` | JPEG frames |
+| `/tcp_pose` | `foxglove.PoseInFrame` | Fingertip pose in the world frame |
+| `/joint_states` | `rdp.JointState` | Joint names, positions, velocities |
+| `/gripper` | `rdp.Gripper` | Opening, left and right fingertip force |
+| `/action` | `rdp.Action` | Joint targets and gripper command |
+
+The episode's seed, source, success and layout are stored as MCAP metadata. `rerun mcap check` passes on the exported files.
+
 ## The cell
 
 **Task:** put the cube in the bin. The cylinder and the block are distractors. Colours are randomized, so the target is defined by its shape, not its colour.
@@ -134,10 +170,13 @@ src/robot_demo_pipeline/
 ├── recorder.py      # LeRobot dataset writer + per-episode metadata
 ├── collect.py       # rdp-collect: headless scripted recording
 ├── replay.py        # rdp-replay: verify a dataset by replaying it
+├── episodes.py      # read episodes back: vectors from parquet, frames from MP4
+├── view.py          # rdp-view: Rerun viewer layout and logging
+├── export_mcap.py   # rdp-export-mcap: MCAP files with Foxglove schemas
 ├── preview.py       # rdp-preview: README images
 ├── menagerie.py     # fetches the Panda model at a pinned commit
 └── models/cell.xml  # scene: table, bin, objects, lights, front camera
-tests/               # determinism, physics, IK, expert, recording, replay, teleop
+tests/               # determinism, physics, IK, expert, recording, replay, teleop, viewer, MCAP
 ```
 
 ## Credits

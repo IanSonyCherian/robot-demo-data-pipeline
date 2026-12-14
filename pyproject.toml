@@ -15,6 +15,8 @@ dependencies = [
     "pillow>=10",
     "lerobot[dataset]>=0.7.1,<0.8",
     "pygame-ce>=2.5",  # pygame community edition: same `import pygame`, wheels for new Pythons
+    "rerun-sdk>=0.46,<0.47",  # pinned to a minor version: Rerun's API still changes between them
+    "mcap>=1.7",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +28,8 @@ rdp-preview = "robot_demo_pipeline.preview:main"
 rdp-teleop = "robot_demo_pipeline.teleop:main"
 rdp-collect = "robot_demo_pipeline.collect:main"
 rdp-replay = "robot_demo_pipeline.replay:main"
+rdp-view = "robot_demo_pipeline.view:main"
+rdp-export-mcap = "robot_demo_pipeline.export_mcap:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

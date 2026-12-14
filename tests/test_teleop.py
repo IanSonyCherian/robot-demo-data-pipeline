@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ["SDL_VIDEODRIVER"] = "dummy"  # no window, whatever the desktop sets
 pygame = pytest.importorskip("pygame")
 
 from robot_demo_pipeline.cell import Cell, CellConfig  # noqa: E402

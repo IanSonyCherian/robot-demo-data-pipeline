@@ -14,22 +14,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from .cell import Cell
+from .episodes import load_frames
 from .recorder import read_episodes
 
 STATE_TOLERANCE = 1e-3  # rad / m
-
-
-def load_frames(root: Path) -> pd.DataFrame:
-    """All frames of a LeRobot v3 dataset (state, action, indices), without the videos."""
-    files = sorted((Path(root) / "data").glob("chunk-*/file-*.parquet"))
-    if not files:
-        raise FileNotFoundError(f"no LeRobot data files under {root}/data")
-    columns = ["episode_index", "frame_index", "observation.state", "action"]
-    frames = pd.concat([pd.read_parquet(f, columns=columns) for f in files])
-    return frames.sort_values(["episode_index", "frame_index"]).reset_index(drop=True)
 
 
 def replay_episode(cell: Cell, seed: int, actions: np.ndarray) -> tuple[np.ndarray, bool]:
@@ -48,7 +38,7 @@ def main() -> None:
     parser.add_argument("--min-match", type=float, default=0.9, help="fraction that must match")
     args = parser.parse_args()
 
-    frames = load_frames(args.root)
+    frames = load_frames(args.root, columns=("observation.state", "action"))
     episodes = read_episodes(args.root)
     matches = 0
     with Cell() as cell:

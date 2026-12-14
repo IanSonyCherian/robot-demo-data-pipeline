@@ -6,9 +6,10 @@ import pytest
 from robot_demo_pipeline.cell import CAMERAS, Cell, CellConfig
 from robot_demo_pipeline.collect import scripted_episode
 from robot_demo_pipeline.control import IKController
+from robot_demo_pipeline.episodes import load_frames
 from robot_demo_pipeline.expert import ScriptedExpert
 from robot_demo_pipeline.recorder import Recorder, read_episodes
-from robot_demo_pipeline.replay import load_frames, replay_episode
+from robot_demo_pipeline.replay import replay_episode
 
 SMALL = CellConfig(image_height=48, image_width=64)  # small frames keep the test fast
 
