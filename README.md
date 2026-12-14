@@ -1,14 +1,14 @@
 # Robot Demo Data Pipeline
 
 [![CI](https://github.com/IanSonyCherian/robot-demo-data-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/IanSonyCherian/robot-demo-data-pipeline/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue)
 ![MuJoCo](https://img.shields.io/badge/MuJoCo-4.1-orange)
+![LeRobot](https://img.shields.io/badge/LeRobot-0.7-yellow)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A simulated robot training cell that records time-synced teleoperation demos, rejects bad ones automatically, and measures how varied the dataset is.
 
-![Four randomized layouts. Top: front camera. Bottom: wrist camera.](docs/media/cell_preview.png)
-<sub>Four seeds, four layouts. Top row: front camera. Bottom row: wrist camera.</sub>
+![A scripted demo: front camera (left) and wrist camera (right).](docs/media/scripted_demo.gif)
 
 ## Why
 
@@ -23,8 +23,8 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | Step | What | Status |
 | --- | --- | --- |
 | 1 | Randomized MuJoCo cell: Franka Panda, 3 objects, bin, 2 cameras, fingertip force | ✅ Done |
-| 2 | Teleoperation and recording in LeRobot dataset format | ⏳ Next |
-| 3 | MCAP logs and a Rerun viewer on one timeline | ⏳ |
+| 2 | Keyboard teleoperation and a scripted expert, recorded in LeRobot format, verified by replay | ✅ Done |
+| 3 | MCAP logs and a Rerun viewer on one timeline | ⏳ Next |
 | 4 | Automated quality gate, tested against injected faults | ⏳ |
 | 5 | Dataset diversity score with PyTorch image embeddings | ⏳ |
 | 6 | Dataset published to the Hugging Face Hub | ⏳ |
@@ -35,33 +35,75 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 git clone https://github.com/IanSonyCherian/robot-demo-data-pipeline.git
 cd robot-demo-data-pipeline
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -e ".[dev]"      # installs MuJoCo, LeRobot and PyTorch
+export MUJOCO_GL=egl          # Linux: offscreen rendering (use osmesa without a GPU)
 
-rdp-fetch-assets   # downloads the Franka Panda model once (~35 MB, pinned commit)
-rdp-preview        # renders docs/media/cell_preview.png
-pytest             # 8 tests
+rdp-fetch-assets              # downloads the Franka Panda model once (~35 MB, pinned commit)
+rdp-collect --episodes 50     # 50 scripted demos -> data/pick_cube
+rdp-teleop                    # record your own demos with the keyboard
+rdp-replay                    # verify every episode by replaying it
+pytest                        # 18 tests
 ```
 
-On a headless Linux machine, set `export MUJOCO_GL=egl` (GPU) or `export MUJOCO_GL=osmesa` (CPU) first.
+## Recording demos
 
-```python
-import numpy as np
-from robot_demo_pipeline.cell import Cell
+Two sources write to the same dataset, so human and scripted demos can be compared later.
 
-with Cell() as cell:
-    obs = cell.reset(seed=42)  # new layout, reproducible from the seed
-    action = np.r_[cell.layout.arm_start, 1.0]  # hold the arm still, close the gripper
-    obs = cell.step(action)
-    print(cell.layout.to_dict(), cell.is_success())
-```
+### Keyboard teleoperation
+
+![The teleoperation window: front and wrist cameras, recording status, controls.](docs/media/teleop_window.png)
+
+You drive the robot from the same two camera views the policy will see. Directions are relative to the front camera.
+
+| Key | Action |
+| --- | --- |
+| W / S | Move away from / towards the camera |
+| A / D | Move left / right |
+| R / F | Move up / down |
+| Q / E | Rotate the gripper |
+| Shift | Hold for slow, precise moves |
+| Space | Close / open the gripper |
+| Enter | Save the episode |
+| Backspace | Discard it and retry the same scene |
+| Esc | Quit |
+
+Recording starts with your first key press. An episode saves itself once the cube has rested in the bin for 0.5 s, or after 60 s (labelled as failed).
+
+### Scripted expert
+
+`rdp-collect` runs a demonstrator that knows the true object positions and follows the waypoints a person would: hover, descend, grasp, lift, carry, release, retreat. Speed, waypoints and every command are randomized, so demos vary and a few fail, which is realistic and gives the quality gate something to catch. It succeeds in 98 of the first 100 seeds.
+
+Both sources command the fingertips in Cartesian space. Damped least-squares inverse kinematics (with a pull towards the home posture) turns that into joint targets, rate-limited to 1 rad/s per joint.
+
+### Dataset format
+
+Episodes are stored as a [LeRobot](https://github.com/huggingface/lerobot) v3 dataset: parquet for vectors, AV1 video per camera.
+
+| Feature | Shape | Content |
+| --- | --- | --- |
+| `observation.images.front`, `.wrist` | 240 × 320 × 3 | Camera video |
+| `observation.state` | 8 | 7 joint positions + gripper width |
+| `observation.joint_vel` | 7 | Joint velocities |
+| `observation.finger_force` | 2 | Fingertip pad forces (N) |
+| `observation.tcp_pose` | 7 | Fingertip position + quaternion |
+| `observation.sensor_time` | 3 | Capture time of front, wrist and state streams (s) |
+| `action` | 8 | 7 joint targets + gripper command |
+
+`meta/rdp_episodes.jsonl` adds one record per episode: seed, source (`teleop` or `scripted`), success, length and the full sampled layout.
+
+### Replay check
+
+`rdp-replay` rebuilds each episode's scene from its seed, applies the recorded actions, and compares the result with the recording. Actions are rounded to float32 *before* they are applied, exactly as stored, so a correct dataset reproduces bit for bit (state error ~1e-7). Any mismatch means the recording and the simulation have drifted apart.
 
 ## The cell
 
 **Task:** put the cube in the bin. The cylinder and the block are distractors. Colours are randomized, so the target is defined by its shape, not its colour.
 
+![Four randomized layouts. Top: front camera. Bottom: wrist camera.](docs/media/cell_preview.png)
+
 ### Controlled variability
 
-Every `reset(seed)` draws a new layout from a seeded generator. Any episode can be regenerated exactly from its seed, and the sampled layout is returned with the episode for later analysis.
+Every `reset(seed)` draws a new layout from a seeded generator. Any episode can be regenerated exactly from its seed.
 
 | Factor | Range |
 | --- | --- |
@@ -74,31 +116,28 @@ Every `reset(seed)` draws a new layout from a seeded generator. Any episode can 
 | Front camera | ±2 cm shift, up to 1.7° rotation |
 | Arm start pose | ±0.05 rad per joint |
 
-All ranges live in `CellConfig`.
+All ranges live in `CellConfig`. Control runs at 20 Hz, physics at 500 Hz.
 
-### Interface
+### Physics notes
 
-| | Shape | Meaning |
-| --- | --- | --- |
-| **Action** | (8,) | 7 joint position targets (rad), gripper command 0 = open, 1 = closed |
-| `front`, `wrist` | (240, 320, 3) uint8 | RGB cameras |
-| `joint_pos`, `joint_vel` | (7,) | Arm joint positions (rad) and velocities (rad/s) |
-| `gripper_width` | (1,) | Finger opening (m) |
-| `finger_force` | (2,) | Normal force on each fingertip pad (N) |
-| `tcp_pos`, `tcp_quat` | (3,), (4,) | Fingertip centre pose in the world frame |
-| `time` | (1,) | Episode time (s) |
-
-Control runs at 20 Hz; physics at 500 Hz.
+- **Grip strength:** Menagerie's Panda gripper squeezes with ~2 N, so cubes slipped out during carrying. Its stiffness is scaled 10× (~20 N; the real Franka Hand does 70 N).
+- **Contact model:** elliptic friction cones with `impratio=10`, MuJoCo's recommended setting for grasping, which stops held objects from creeping out of the fingers.
 
 ## Project layout
 
 ```
 src/robot_demo_pipeline/
-├── cell.py          # the randomized cell: reset, step, observe, success check
+├── cell.py          # randomized cell: reset, step, observe, success check
+├── control.py       # fingertip targets -> joint targets (inverse kinematics)
+├── expert.py        # scripted demonstrator with human-like variation
+├── teleop.py        # rdp-teleop: keyboard teleoperation window
+├── recorder.py      # LeRobot dataset writer + per-episode metadata
+├── collect.py       # rdp-collect: headless scripted recording
+├── replay.py        # rdp-replay: verify a dataset by replaying it
+├── preview.py       # rdp-preview: README images
 ├── menagerie.py     # fetches the Panda model at a pinned commit
-├── preview.py       # rdp-preview: renders the layout grid
 └── models/cell.xml  # scene: table, bin, objects, lights, front camera
-tests/               # determinism, physics sanity, control, success check
+tests/               # determinism, physics, IK, expert, recording, replay, teleop
 ```
 
 ## Credits

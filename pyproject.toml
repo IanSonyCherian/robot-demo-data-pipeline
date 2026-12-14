@@ -13,6 +13,8 @@ dependencies = [
     "mujoco>=4.1,<5",
     "numpy>=2.0",
     "pillow>=10",
+    "lerobot[dataset]>=0.7.1,<0.8",
+    "pygame-ce>=2.5",  # pygame community edition: same `import pygame`, wheels for new Pythons
 ]
 
 [project.optional-dependencies]
@@ -21,6 +23,9 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [project.scripts]
 rdp-fetch-assets = "robot_demo_pipeline.menagerie:main"
 rdp-preview = "robot_demo_pipeline.preview:main"
+rdp-teleop = "robot_demo_pipeline.teleop:main"
+rdp-collect = "robot_demo_pipeline.collect:main"
+rdp-replay = "robot_demo_pipeline.replay:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -37,3 +42,7 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = [
+    # LeRobot encodes the camera videos in a forked process pool.
+    "ignore:This process .* is multi-threaded, use of fork:DeprecationWarning",
+]

@@ -27,6 +27,7 @@ TARGET = "cube"
 HOME_ARM_QPOS = np.array([0.0, 0.0, 0.0, -1.57079, 0.0, 1.57079, -0.7853])
 TCP_OFFSET = 0.1034  # flange to fingertip centre, metres (Franka Hand)
 GRASP_FORCE_THRESHOLD = 0.1  # newtons; above this a finger is touching something
+GRIPPER_STIFFNESS_SCALE = 10.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,14 @@ def load_model() -> mujoco.MjModel:
 
     spec = mujoco.MjSpec.from_file(str(cell_path))
     spec.delete(spec.key("home"))  # Menagerie's keyframe has no entries for our objects.
+
+    # Menagerie's gripper squeezes with only ~2 N, so grasped objects slip while carried.
+    # Scale its stiffness 10x (~20 N grip; the real Franka Hand does 70 N). The
+    # control-to-position mapping is unchanged because gain and bias scale together.
+    gripper = spec.actuator("actuator8")
+    gripper.gainprm[0] *= GRIPPER_STIFFNESS_SCALE
+    gripper.biasprm[1] *= GRIPPER_STIFFNESS_SCALE
+    gripper.biasprm[2] *= GRIPPER_STIFFNESS_SCALE
 
     hand = spec.body("hand")
     hand.add_site(name="tcp", pos=[0, 0, TCP_OFFSET], size=[0.005, 0, 0], group=5)
