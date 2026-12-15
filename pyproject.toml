@@ -30,6 +30,7 @@ rdp-collect = "robot_demo_pipeline.collect:main"
 rdp-replay = "robot_demo_pipeline.replay:main"
 rdp-view = "robot_demo_pipeline.view:main"
 rdp-export-mcap = "robot_demo_pipeline.export_mcap:main"
+rdp-gate = "robot_demo_pipeline.gate:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

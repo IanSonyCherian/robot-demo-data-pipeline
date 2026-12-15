@@ -26,8 +26,8 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | 1 | Randomized MuJoCo cell: Franka Panda, 3 objects, bin, 2 cameras, fingertip force | ✅ Done |
 | 2 | Keyboard teleoperation and a scripted expert, recorded in LeRobot format, verified by replay | ✅ Done |
 | 3 | Rerun viewer with every stream on one timeline, MCAP export | ✅ Done |
-| 4 | Automated quality gate, tested against injected faults | ⏳ Next |
-| 5 | Dataset diversity score with PyTorch image embeddings | ⏳ |
+| 4 | Automated quality gate: 11 checks, 120/120 injected faults caught | ✅ Done |
+| 5 | Dataset diversity score with PyTorch image embeddings | ⏳ Next |
 | 6 | Dataset published to the Hugging Face Hub | ⏳ |
 
 ## Quickstart
@@ -45,7 +45,9 @@ rdp-teleop                    # record your own demos with the keyboard
 rdp-replay                    # verify every episode by replaying it
 rdp-view --episode 0          # inspect an episode in the Rerun viewer
 rdp-export-mcap --all         # export episodes as MCAP log files -> exports/
-pytest                        # 21 tests
+rdp-gate                      # accept or reject every episode, with reasons
+rdp-gate --self-test          # prove the gate catches 10 kinds of injected faults
+pytest                        # 37 tests
 ```
 
 ## Recording demos
@@ -131,6 +133,72 @@ rdp-export-mcap --episodes 0 57   # or --all
 
 The episode's seed, source, success and layout are stored as MCAP metadata. `rerun mcap check` passes on the exported files.
 
+## Quality gate
+
+```bash
+rdp-gate               # verdict per episode -> meta/rdp_quality.jsonl
+rdp-gate --self-test   # corrupt clean episodes on purpose and measure what is caught
+```
+
+Every episode goes through 11 automatic checks, each aimed at one way a demonstration goes bad on a real cell. An episode is accepted only if all pass, and every rejection comes with a reason (`idle: longest idle stretch 6.2 s`).
+
+| Check | Rejects an episode when |
+| --- | --- |
+| `outcome` | the cube did not end up in the bin |
+| `duration` | it is shorter than 1 s |
+| `non_finite` | any recorded value is NaN or infinite |
+| `camera_sync` | a camera's timestamps differ from the joint-state timestamps by more than half a frame |
+| `frame_gaps` | frames are missing or duplicated (irregular intervals) |
+| `motion_lag` | a camera's picture lags the arm's motion, **even if its timestamps look right** |
+| `idle` | nothing moves and no command changes for more than 3 s |
+| `action_jumps` | a joint target jumps further than the controller's rate limit allows |
+| `gripper_flicker` | the gripper command toggles twice within 0.25 s (slower re-grasps are fine) |
+| `frozen_camera` | a camera's picture stays the same for 0.5 s or more while the gripper moves 2 cm or more |
+| `dark_frames` | a camera delivers black frames |
+
+**`motion_lag`** handles the hardest case: a camera that delivers late frames but stamps them as on time. It measures how much each image changes from frame to frame and finds the time shift that best lines that up with how much the arm moved (the gripper's travel for the front camera, all joints for the wrist camera). In a healthy recording the shift is zero.
+
+### Proof: fault injection
+
+`rdp-gate --self-test` takes successful episodes, corrupts copies of them in 10 specific ways, and checks that the right check catches each one. On 12 full-resolution scripted episodes:
+
+| Injected fault | Caught by | Detected |
+| --- | --- | --- |
+| Task not completed | `outcome` | 12/12 |
+| Camera clock 100 ms ahead | `camera_sync` | 12/12 |
+| Wrist camera 4 frames late, timestamps correct | `motion_lag` | 12/12 |
+| 6 dropped frames | `frame_gaps` | 12/12 |
+| 4 s idle pause mid-task | `idle` | 12/12 |
+| 0.4 rad spike in one joint target | `action_jumps` | 12/12 |
+| Gripper command flickering | `gripper_flicker` | 12/12 |
+| Front camera frozen for 1 s | `frozen_camera` | 12/12 |
+| 5 black wrist frames | `dark_frames` | 12/12 |
+| NaN in a joint velocity | `non_finite` | 12/12 |
+
+**120/120 faults detected, 0 of 12 clean episodes rejected.**
+
+### Calibrating on human data
+
+The first version passed this self-test perfectly, then rejected most of the real teleoperation demos. Run on 68 recorded episodes (50 scripted, 18 by keyboard), it flagged:
+
+| False alarm | Episodes | Cause | Fix |
+| --- | --- | --- | --- |
+| `frozen_camera` | 15 teleop | Operators turn the gripper in place and move slowly over the plain table: the front image barely changes although the camera is fine. The check counted any joint motion as "the camera should see change". | "Frozen" now means what a stuck camera actually produces: no change at all (< 0.1 grey levels after video coding) for 0.5 s or more, while the gripper moved at least 2 cm. For the wrist camera, turning 0.2 rad also counts; for the front camera turning in place does not. |
+| `motion_lag` | 3 scripted | On episodes with weak wrist-camera signal (r ≈ 0.28) the best-fitting shift wandered to +2 frames by chance. | A lag only counts if it fits clearly better than no lag (correlation gain > 0.1). A real 4-frame lag gains 0.4–0.6. |
+| `gripper_flicker` | 2 teleop | 6 toggles over many seconds were deliberate re-grasps, useful recovery data. | Only rapid toggling (twice within 0.25 s) is a fault. |
+
+Checks were then re-validated: the three scripted episodes regenerated from their seeds (same weak wrist signal, r = 0.27–0.29) now pass; emulated human motions (slow moves, turning in place) pass; and a camera that really froze *during recording*, then went through AV1 encoding like real data, is caught ("unchanged for 0.95 s while the gripper moved 11 cm"). The self-test still detects 120/120, and each false alarm has a regression test. The lesson: thresholds tuned on scripted data have to be checked on human data before they are trusted.
+
+Training code loads only accepted episodes:
+
+```python
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from robot_demo_pipeline.gate import accepted_episodes
+
+root = "data/pick_cube"
+dataset = LeRobotDataset("local/pick_cube", root=root, episodes=accepted_episodes(root))
+```
+
 ## The cell
 
 **Task:** put the cube in the bin. The cylinder and the block are distractors. Colours are randomized, so the target is defined by its shape, not its colour.
@@ -173,10 +241,13 @@ src/robot_demo_pipeline/
 ├── episodes.py      # read episodes back: vectors from parquet, frames from MP4
 ├── view.py          # rdp-view: Rerun viewer layout and logging
 ├── export_mcap.py   # rdp-export-mcap: MCAP files with Foxglove schemas
+├── quality.py       # the 11 quality checks and their thresholds
+├── faults.py        # 10 fault injectors used to prove the checks work
+├── gate.py          # rdp-gate: run the gate or its self-test
 ├── preview.py       # rdp-preview: README images
 ├── menagerie.py     # fetches the Panda model at a pinned commit
 └── models/cell.xml  # scene: table, bin, objects, lights, front camera
-tests/               # determinism, physics, IK, expert, recording, replay, teleop, viewer, MCAP
+tests/               # determinism, physics, IK, expert, recording, replay, teleop, viewer, MCAP, gate
 ```
 
 ## Credits
