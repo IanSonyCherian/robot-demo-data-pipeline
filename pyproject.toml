@@ -17,6 +17,7 @@ dependencies = [
     "pygame-ce>=2.5",  # pygame community edition: same `import pygame`, wheels for new Pythons
     "rerun-sdk>=0.46,<0.47",  # pinned to a minor version: Rerun's API still changes between them
     "mcap>=1.7",
+    "matplotlib>=3.9",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +32,7 @@ rdp-replay = "robot_demo_pipeline.replay:main"
 rdp-view = "robot_demo_pipeline.view:main"
 rdp-export-mcap = "robot_demo_pipeline.export_mcap:main"
 rdp-gate = "robot_demo_pipeline.gate:main"
+rdp-diversity = "robot_demo_pipeline.diversity:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

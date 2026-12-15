@@ -5,6 +5,7 @@
 ![MuJoCo](https://img.shields.io/badge/MuJoCo-4.1-orange)
 ![LeRobot](https://img.shields.io/badge/LeRobot-0.7-yellow)
 ![Rerun](https://img.shields.io/badge/Rerun-0.46-purple)
+![PyTorch](https://img.shields.io/badge/PyTorch-ResNet--18-red)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 A simulated robot training cell that records time-synced teleoperation demos, rejects bad ones automatically, and measures how varied the dataset is.
@@ -27,8 +28,8 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | 2 | Keyboard teleoperation and a scripted expert, recorded in LeRobot format, verified by replay | ✅ Done |
 | 3 | Rerun viewer with every stream on one timeline, MCAP export | ✅ Done |
 | 4 | Automated quality gate: 11 checks, 120/120 injected faults caught | ✅ Done |
-| 5 | Dataset diversity score with PyTorch image embeddings | ⏳ Next |
-| 6 | Dataset published to the Hugging Face Hub | ⏳ |
+| 5 | Diversity: PyTorch embeddings, Vendi score, scene coverage, which demos to record next | ✅ Done |
+| 6 | Dataset published to the Hugging Face Hub | ⏳ Next |
 
 ## Quickstart
 
@@ -47,7 +48,8 @@ rdp-view --episode 0          # inspect an episode in the Rerun viewer
 rdp-export-mcap --all         # export episodes as MCAP log files -> exports/
 rdp-gate                      # accept or reject every episode, with reasons
 rdp-gate --self-test          # prove the gate catches 10 kinds of injected faults
-pytest                        # 37 tests
+rdp-diversity                 # how varied is the data, and which demos to record next
+pytest                        # 44 tests
 ```
 
 ## Recording demos
@@ -199,6 +201,35 @@ root = "data/pick_cube"
 dataset = LeRobotDataset("local/pick_cube", root=root, episodes=accepted_episodes(root))
 ```
 
+## Diversity: what to record next
+
+```bash
+rdp-diversity                       # report + docs/media/diversity.png
+rdp-collect --seeds 18 19 22 ...    # record the scenes it proposes
+```
+
+![Left: where the cube started in each accepted demo, and the scenes proposed next. Right: the demos' image embeddings.](docs/media/diversity.png)
+
+A quality gate tells you which demos are *usable*; it says nothing about whether together they teach the robot enough. `rdp-diversity` answers that in two complementary ways, on the accepted episodes only.
+
+**What the cameras saw (PyTorch).** A pretrained ResNet-18 embeds 8 evenly spaced frames from each camera; their averages form one 1024-number vector per episode. From these:
+
+- **Vendi score**: the effective number of distinct episodes, from 1 (all the same) to N (all different) ([Friedman & Dieng, 2023](https://arxiv.org/abs/2210.02410)). It uses a Gaussian kernel on cosine distance with a fixed scale (0.01), so scores are comparable between datasets.
+- **Near-duplicates**: pairs of episodes with similarity above 0.995.
+- **Novelty**: each episode's distance to its closest neighbour.
+
+**What the scene was (ground truth).** Each episode stores its layout, so coverage is exact. The cube's start area is a 4 × 4 grid and its grasp angle has 3 bins: 48 *situations*. The tool counts the situations with at least one accepted demo and searches unused seeds for layouts that land in the empty ones. Layouts are computed without running physics, so the search is instant.
+
+### Why both views matter
+
+On a check with 12 scripted episodes, the Vendi score was 11.6 of 12: every randomly seeded scene really is different. Yet those 12 episodes covered only **12 of 48 situations**. Diverse is not the same as complete. Recording the 4 proposed seeds raised coverage to exactly 16/48 (each new demo filled a new situation, and all passed the gate). To cover all 48 from there, the tool estimates **32 targeted demos versus ~113 recorded seed after seed: 3.5× fewer demos** for the same coverage.
+
+### Getting the metric right
+
+The first version centred the embeddings before comparing them. A test with 12 near-identical copies of one episode exposed the flaw: it scored them as 10.9 "distinct episodes", because centring and re-normalising amplifies tiny differences. Uncentred cosine similarity was correct in direction but too compressed to be useful, since a network trained on everyday photos sees all scenes in this cell as nearly the same (similarity 0.965–0.986). The fixed-scale kernel gives near-copies a score of ~1 and duplicated datasets no extra credit; these properties are now unit tests.
+
+The embedding distances between episodes correlate only weakly with how far apart their cube start positions were (rank correlation +0.20 to +0.30): the embeddings also respond to lighting, colours and the motion itself. That is why coverage is measured on the ground-truth layout, and the embeddings are used for duplicates and overall variety.
+
 ## The cell
 
 **Task:** put the cube in the bin. The cylinder and the block are distractors. Colours are randomized, so the target is defined by its shape, not its colour.
@@ -244,10 +275,12 @@ src/robot_demo_pipeline/
 ├── quality.py       # the 11 quality checks and their thresholds
 ├── faults.py        # 10 fault injectors used to prove the checks work
 ├── gate.py          # rdp-gate: run the gate or its self-test
+├── diversity.py     # rdp-diversity: embeddings, Vendi score, coverage, next seeds
+├── diversity_plot.py  # the diversity figure
 ├── preview.py       # rdp-preview: README images
 ├── menagerie.py     # fetches the Panda model at a pinned commit
 └── models/cell.xml  # scene: table, bin, objects, lights, front camera
-tests/               # determinism, physics, IK, expert, recording, replay, teleop, viewer, MCAP, gate
+tests/               # physics, IK, expert, recording, replay, teleop, viewer, MCAP, gate, diversity
 ```
 
 ## Credits

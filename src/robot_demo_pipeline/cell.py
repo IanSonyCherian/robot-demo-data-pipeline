@@ -171,6 +171,14 @@ class Cell:
         self.data.time = 0.0
         return self.observe()
 
+    def sample_layout(self, seed: int) -> Layout:
+        """The layout `reset(seed)` would use, without running any physics.
+
+        Changes the model's colours and lights like a reset does; the next `reset`
+        restores everything from the nominal values.
+        """
+        return self._randomize(np.random.default_rng(seed), seed)
+
     def step(self, action: np.ndarray) -> dict[str, np.ndarray]:
         """Apply one action for 1 / control_hz seconds. Returns the next observation."""
         action = np.asarray(action, dtype=float)

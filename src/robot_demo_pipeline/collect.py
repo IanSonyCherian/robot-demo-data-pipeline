@@ -59,13 +59,19 @@ def main() -> None:
     parser.add_argument("--root", type=Path, default=Path("data/pick_cube"))
     parser.add_argument("--repo-id", default="local/pick_cube")
     parser.add_argument("--seed-offset", type=int, default=0, help="episode seed = offset + index")
+    parser.add_argument("--seeds", type=int, nargs="+", help="record exactly these seeds")
     args = parser.parse_args()
 
     with Cell() as cell, Recorder(args.root, args.repo_id, cell) as recorder:
         ik, expert = IKController(cell.model), ScriptedExpert()
         successes = 0
-        for _ in range(args.episodes):
-            seed = args.seed_offset + recorder.num_episodes
+        planned = args.seeds or [None] * args.episodes
+        for planned_seed in planned:
+            seed = (
+                planned_seed
+                if planned_seed is not None
+                else args.seed_offset + recorder.num_episodes
+            )
             start = time.perf_counter()
             success = scripted_episode(cell, ik, expert, seed, on_frame=recorder.add)
             frames = recorder._frames
@@ -75,7 +81,7 @@ def main() -> None:
                 f"episode {index:3d}  seed {seed:5d}  {'success' if success else 'FAILED '}  "
                 f"{frames:3d} frames  {time.perf_counter() - start:5.1f} s"
             )
-    print(f"\n{successes}/{args.episodes} successful. Dataset: {args.root}")
+    print(f"\n{successes}/{len(planned)} successful. Dataset: {args.root}")
 
 
 if __name__ == "__main__":
