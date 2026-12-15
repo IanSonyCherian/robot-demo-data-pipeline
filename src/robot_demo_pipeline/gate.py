@@ -21,6 +21,7 @@ from .quality import CHECK_NAMES, GateConfig, evaluate
 from .recorder import read_episodes
 
 QUALITY_FILE = "meta/rdp_quality.jsonl"
+SELFTEST_FILE = "meta/rdp_selftest.json"
 
 
 def run_gate(root: Path, config: GateConfig | None = None) -> list[dict]:
@@ -73,6 +74,17 @@ def self_test(root: Path, episodes: int, config: GateConfig | None = None) -> tu
         print(f"{name:45s} {expected:16s} {caught[name]}/{tested}")
     total = sum(caught.values())
     print(f"\n{total}/{tested * len(FAULTS)} injected faults detected.")
+    result = {
+        "clean_episodes": len(clean),
+        "clean_accepted": tested,
+        "faults": {
+            name: {"check": check, "detected": caught[name], "of": tested}
+            for name, (_, check) in FAULTS.items()
+        },
+        "detected": total,
+        "injected": tested * len(FAULTS),
+    }
+    (Path(root) / SELFTEST_FILE).write_text(json.dumps(result, indent=2))
     return total, tested * len(FAULTS)
 
 

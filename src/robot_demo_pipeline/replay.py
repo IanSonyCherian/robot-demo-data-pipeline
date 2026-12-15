@@ -10,6 +10,7 @@ ones and the replayed outcome (success or failure) matches the recorded label.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -59,6 +60,8 @@ def main() -> None:
 
     rate = matches / len(episodes)
     print(f"\n{matches}/{len(episodes)} episodes reproduce exactly ({rate:.0%}).")
+    result = {"episodes": len(episodes), "reproduced": matches}
+    (args.root / "meta" / "rdp_replay.json").write_text(json.dumps(result, indent=2))
     sys.exit(0 if rate >= args.min_match else 1)
 
 

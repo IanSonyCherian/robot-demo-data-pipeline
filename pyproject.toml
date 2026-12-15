@@ -33,6 +33,8 @@ rdp-view = "robot_demo_pipeline.view:main"
 rdp-export-mcap = "robot_demo_pipeline.export_mcap:main"
 rdp-gate = "robot_demo_pipeline.gate:main"
 rdp-diversity = "robot_demo_pipeline.diversity:main"
+rdp-report = "robot_demo_pipeline.report:main"
+rdp-publish = "robot_demo_pipeline.publish:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
