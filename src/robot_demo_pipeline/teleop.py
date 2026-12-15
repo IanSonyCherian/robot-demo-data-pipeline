@@ -146,6 +146,14 @@ class TeleopSession:
             velocity, yaw_rate = command_from_keys(self._pressed, self.keys)
             if velocity.any() or yaw_rate:
                 ep.recording = True
+            if not ep.recording:
+                # The cell waits for the operator: no physics runs before the first key
+                # press, so the recording starts exactly at the scene of its seed and
+                # can be replayed from that seed alone.
+                self._draw(obs, ep, target.gripper)
+                if self.realtime:
+                    self.clock.tick(self.hz)
+                continue
             target.pos = target.pos + velocity * dt
             target.yaw += yaw_rate * dt
             target = target.clipped()

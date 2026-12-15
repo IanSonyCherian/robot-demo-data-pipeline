@@ -18,7 +18,7 @@ A simulated robot training cell that records time-synced teleoperation demos, re
 - Keyboard teleoperation and a scripted expert, recorded as a [LeRobot](https://github.com/huggingface/lerobot) dataset with per-stream timestamps.
 - A quality gate with 11 checks, proven by fault injection, then recalibrated after it raised false alarms on real human teleoperation data.
 - Diversity analysis with PyTorch (ResNet-18 embeddings, Vendi score) plus exact scene coverage that plans the next demos: 10 targeted demos raised coverage from 35 to 45 of 48 situations, each filling a different gap.
-- Every episode inspectable in [Rerun](https://rerun.io) and exportable as [MCAP](https://mcap.dev); the results table below is generated from the data; 50 tests and CI on Python 3.12–3.14.
+- Every episode inspectable in [Rerun](https://rerun.io) and exportable as [MCAP](https://mcap.dev); the results table below is generated from the data; 52 tests and CI on Python 3.12–3.14.
 
 ## Why
 
@@ -37,7 +37,7 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | --- | --- |
 | Episodes recorded | 81 (63 scripted, 18 teleop), 24,725 frames, 20.6 min at 20 Hz |
 | Task success | 72/81 |
-| Replay check | 65/81 episodes reproduce exactly |
+| Replay check | 80/81 episodes reproduce exactly |
 | Accepted by the quality gate | 71/81 (rejections: `outcome` 9, `idle` 3, `frozen_camera` 1, `gripper_flicker` 1) |
 | Gate self-test | 100/100 injected faults detected, 0 of 10 clean episodes rejected |
 | Vendi score | 65.0 effective distinct episodes of 71 accepted |
@@ -45,6 +45,7 @@ This project rebuilds that data loop in miniature, the way a physical-AI trainin
 | Situations covered | 48/48 |
 | Scripted demos (accepted) | 61, 7.3 s on average, 46 situations |
 | Teleop demos (accepted) | 10, 32.0 s on average, 9 situations |
+| Published dataset | [Zlatannnnn/robot-demo-pick-cube](https://huggingface.co/datasets/Zlatannnnn/robot-demo-pick-cube) |
 <!-- results:end -->
 
 ## Quickstart
@@ -67,7 +68,7 @@ rdp-gate --self-test          # prove the gate catches 10 kinds of injected faul
 rdp-diversity                 # how varied is the data, and which demos to record next
 rdp-report                    # write the Results table above from the dataset's files
 rdp-publish --repo-id <you>/robot-demo-pick-cube   # put the dataset on the Hugging Face Hub
-pytest                        # 50 tests
+pytest                        # 52 tests
 ```
 
 ## Recording demos
@@ -118,7 +119,7 @@ Episodes are stored as a [LeRobot](https://github.com/huggingface/lerobot) v3 da
 
 ### Replay check
 
-`rdp-replay` rebuilds each episode's scene from its seed, applies the recorded actions, and compares the result with the recording. Actions are rounded to float32 *before* they are applied, exactly as stored, so a correct dataset reproduces bit for bit (state error ~1e-7). Any mismatch means the recording and the simulation have drifted apart.
+`rdp-replay` rebuilds each episode's scene from its seed, applies the recorded actions, and compares the result with the recording. Actions are rounded to float32 *before* they are applied, exactly as stored, so a correct dataset reproduces bit for bit (state error ~1e-7). Any mismatch means the recording and the simulation have drifted apart. Teleop demos recorded before the window paused the simulation until the first key press started from a scene that had kept running while the operator got ready; `rdp-replay` recovers that wait automatically: the simulation is deterministic, so it replays the idle steps until the scene matches the recording's first frame to float precision, then reproduces the rest.
 
 ## Inspecting episodes
 
